@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,20 +26,27 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.SavedDiagnosticReport
@@ -61,9 +67,10 @@ import java.util.Locale
 @Composable
 fun ReportsScreen(
     state: RogueDiagUiState,
-    onSaveCurrentReport: () -> Unit,
-    onShareCurrentPdf: () -> Unit,
-    onSaveCurrentPdfToDisk: () -> Unit,
+    onSaveCurrentReport: (notes: String) -> Unit,
+    onShareCurrentPdf: (notes: String) -> Unit,
+    onSaveCurrentPdfToDisk: (notes: String) -> Unit,
+    onOpenSavedReport: (SavedDiagnosticReport) -> Unit,
     onShareSavedPdf: (SavedDiagnosticReport) -> Unit,
     onSaveSavedPdfToDisk: (SavedDiagnosticReport) -> Unit,
     onDeleteReport: (Long) -> Unit,
@@ -72,13 +79,55 @@ fun ReportsScreen(
     val dateFormat = remember {
         SimpleDateFormat("dd.MM.yyyy • HH:mm", Locale.forLanguageTag("uk"))
     }
+    var sessionNote by rememberSaveable { mutableStateOf("") }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Current Session PDF Export Card
+        // Local SQLite On-Device Status Banner
+        item(key = "local_db_badge") {
+            GlassCard(
+                accentColor = StatusHealthy,
+                cornerRadius = 20.dp,
+                contentPadding = PaddingValues(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(StatusHealthy.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Storage,
+                            contentDescription = null,
+                            tint = StatusHealthy,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Локальна база SQLite на телефоні",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Без Firebase та інтернету • Звітів: ${state.savedReports.size} • Нотаток: ${state.dtcNotes.size}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // Current Session PDF Export & Local Save Card
         item(key = "current_session_pdf") {
             GlassCard(
                 accentColor = MaterialTheme.colorScheme.primary,
@@ -117,14 +166,27 @@ fun ReportsScreen(
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = sessionNote,
+                    onValueChange = { sessionNote = it },
+                    placeholder = { Text("Коментар до запису (необов'язково, напр. «Після заміни свічок»)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("reports_session_note_input")
+                )
+
+                Spacer(Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
-                        onClick = onShareCurrentPdf,
+                        onClick = { onShareCurrentPdf(sessionNote) },
                         enabled = !state.isExportingPdf,
                         modifier = Modifier
                             .weight(1f)
@@ -138,7 +200,7 @@ fun ReportsScreen(
                     }
 
                     FilledTonalButton(
-                        onClick = onSaveCurrentPdfToDisk,
+                        onClick = { onSaveCurrentPdfToDisk(sessionNote) },
                         enabled = !state.isExportingPdf,
                         modifier = Modifier
                             .weight(1f)
@@ -155,7 +217,10 @@ fun ReportsScreen(
                 Spacer(Modifier.height(8.dp))
 
                 OutlinedButton(
-                    onClick = onSaveCurrentReport,
+                    onClick = {
+                        onSaveCurrentReport(sessionNote)
+                        sessionNote = ""
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -164,7 +229,7 @@ fun ReportsScreen(
                 ) {
                     Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Зберегти поточну сесію в історію")
+                    Text("Записати поточну сесію в телефон")
                 }
             }
         }
@@ -176,7 +241,7 @@ fun ReportsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Історія звітів",
+                    text = "Збережені записи в телефоні",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -220,6 +285,7 @@ fun ReportsScreen(
                     accentColor = if (report.criticalCount > 0) StatusCritical else StatusHealthy,
                     cornerRadius = 22.dp,
                     contentPadding = PaddingValues(16.dp),
+                    onClick = { onOpenSavedReport(report) },
                     modifier = Modifier.testTag("saved_report_${report.id}")
                 ) {
                     Row(
@@ -254,6 +320,17 @@ fun ReportsScreen(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+
+                    if (report.notesUk.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Нотатка: ${report.notesUk}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     Spacer(Modifier.height(10.dp))

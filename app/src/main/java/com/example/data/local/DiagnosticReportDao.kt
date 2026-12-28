@@ -14,6 +14,12 @@ interface DiagnosticReportDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReport(report: DiagnosticReportEntity): Long
 
+    @Query("UPDATE diagnostic_reports SET notesUk = :notes WHERE id = :id")
+    suspend fun updateNotes(id: Long, notes: String)
+
     @Query("DELETE FROM diagnostic_reports WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM diagnostic_reports")
+    suspend fun deleteAll()
 }

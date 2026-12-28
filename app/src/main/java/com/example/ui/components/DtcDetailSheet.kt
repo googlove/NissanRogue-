@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,23 +28,31 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReportProblem
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.DecodedDtc
 import com.example.data.Driveability
 import com.example.data.DtcSeverity
+import com.example.data.local.DtcNoteEntity
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.StatusCritical
 import com.example.ui.theme.StatusHealthy
@@ -77,6 +88,8 @@ fun driveabilityColor(driveability: Driveability): Color = when (driveability) {
 fun DtcDetailSheet(
     dtc: DecodedDtc,
     isInCurrentReport: Boolean,
+    localNote: DtcNoteEntity?,
+    onSaveNote: (noteText: String, isResolved: Boolean) -> Unit,
     onDismiss: () -> Unit,
     onToggleInReport: () -> Unit,
     onExportSinglePdf: () -> Unit
@@ -85,6 +98,13 @@ fun DtcDetailSheet(
     val def = dtc.definition
     val sevColor = severityColor(def.severity)
     val driveColor = driveabilityColor(def.driveability)
+
+    var noteText by rememberSaveable(def.code, localNote?.noteText) {
+        mutableStateOf(localNote?.noteText.orEmpty())
+    }
+    var isResolved by rememberSaveable(def.code, localNote?.isResolved) {
+        mutableStateOf(localNote?.isResolved ?: false)
+    }
 
     BackHandler(onBack = onDismiss)
 
@@ -182,6 +202,13 @@ fun DtcDetailSheet(
                     text = dtc.status.labelUk,
                     color = if (def.isManufacturerSpecific) StatusWarning else StatusInfo
                 )
+                if (isResolved) {
+                    StatusPill(
+                        text = "Позначено як усунуто",
+                        color = StatusHealthy,
+                        icon = Icons.Rounded.Check
+                    )
+                }
             }
 
             // Driveability safety verdict banner
@@ -283,6 +310,72 @@ fun DtcDetailSheet(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                    }
+                }
+            }
+
+            // On-device SQLite personal repair note card
+            GlassCard(
+                accentColor = MaterialTheme.colorScheme.primary,
+                cornerRadius = 18.dp,
+                contentPadding = PaddingValues(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.EditNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Особиста нотатка (зберігається в телефоні)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = noteText,
+                    onValueChange = { noteText = it },
+                    placeholder = { Text("Напр.: Помив MAF на 145 тис. км, перевірити через тиждень") },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dtc_local_note_input")
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = isResolved,
+                            onCheckedChange = { isResolved = it },
+                            modifier = Modifier.testTag("dtc_resolved_checkbox")
+                        )
+                        Text(
+                            text = "Усунуто",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = { onSaveNote(noteText, isResolved) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("save_dtc_local_note_button"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Записати")
                     }
                 }
             }

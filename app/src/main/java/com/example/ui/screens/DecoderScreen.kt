@@ -197,9 +197,12 @@ fun DecoderScreen(
         } else {
             items(filtered, key = { it.code }) { def ->
                 val isInReport = activeCodes.contains(def.code)
+                val note = state.dtcNotes[def.code]
                 CatalogDtcCard(
                     def = def,
                     isInReport = isInReport,
+                    hasLocalNote = note != null && (note.noteText.isNotBlank() || note.isResolved),
+                    isResolved = note?.isResolved == true,
                     onClick = { onOpenDefinition(def) },
                     onToggleInReport = {
                         onToggleInReport(DecodedDtc(def, DtcStatus.MANUAL))
@@ -214,6 +217,8 @@ fun DecoderScreen(
 private fun CatalogDtcCard(
     def: DtcDefinition,
     isInReport: Boolean,
+    hasLocalNote: Boolean,
+    isResolved: Boolean,
     onClick: () -> Unit,
     onToggleInReport: () -> Unit
 ) {
@@ -273,6 +278,12 @@ private fun CatalogDtcCard(
                     )
                     if (def.isManufacturerSpecific) {
                         StatusPill(text = "Nissan", color = MaterialTheme.colorScheme.primary)
+                    }
+                    if (hasLocalNote) {
+                        StatusPill(
+                            text = if (isResolved) "Усунуто" else "Нотатка",
+                            color = StatusHealthy
+                        )
                     }
                 }
             }

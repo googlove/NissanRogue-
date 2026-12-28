@@ -6,12 +6,18 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [DiagnosticReportEntity::class],
-    version = 1,
+    entities = [
+        DiagnosticReportEntity::class,
+        DtcNoteEntity::class,
+        VehicleProfileEntity::class
+    ],
+    version = 2,
     exportSchema = false
 )
 abstract class RogueDiagDatabase : RoomDatabase() {
     abstract fun diagnosticReportDao(): DiagnosticReportDao
+    abstract fun dtcNoteDao(): DtcNoteDao
+    abstract fun vehicleProfileDao(): VehicleProfileDao
 
     companion object {
         @Volatile
@@ -23,7 +29,10 @@ abstract class RogueDiagDatabase : RoomDatabase() {
                     context.applicationContext,
                     RogueDiagDatabase::class.java,
                     "roguediag.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

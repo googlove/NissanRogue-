@@ -30,6 +30,8 @@ data class PdfReportPayload(
     val connectionSummaryUk: String,
     val dtcs: List<DecodedDtc>,
     val telemetry: LiveTelemetry,
+    val notesUk: String = "",
+    val dtcNotes: Map<String, String> = emptyMap(),
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
@@ -282,13 +284,18 @@ object PdfReportGenerator {
                     bodyPaint,
                     innerWidth
                 )
+                val userDtcNote = payload.dtcNotes[def.code]?.takeIf { it.isNotBlank() }
+                val userNoteLayout = userDtcNote?.let {
+                    buildStaticLayout("Нотатка власника: $it", bodyBoldPaint, innerWidth)
+                }
 
                 val headerBlockH = maxOf(26f, titleLayout.height.toFloat() + 4f)
                 val cardHeight = 14f + headerBlockH + 6f +
                     metaLayout.height + 8f +
                     explainLayout.height + 6f +
                     causesLayout.height + 6f +
-                    stepsLayout.height + 14f
+                    stepsLayout.height +
+                    (if (userNoteLayout != null) userNoteLayout.height + 6f else 0f) + 14f
 
                 ensureSpace(cardHeight + 10f)
 
@@ -325,9 +332,26 @@ object PdfReportGenerator {
                 cursorY += causesLayout.height + 6f
 
                 drawLayout(canvas, stepsLayout, MARGIN + 12f, cursorY)
+                if (userNoteLayout != null) {
+                    cursorY += stepsLayout.height + 6f
+                    drawLayout(canvas, userNoteLayout, MARGIN + 12f, cursorY)
+                }
 
                 y += cardHeight + 10f
             }
+        }
+
+        if (payload.notesUk.isNotBlank()) {
+            val innerW = (CONTENT_WIDTH - 24f).toInt()
+            val noteLayout = buildStaticLayout(payload.notesUk, bodyPaint, innerW)
+            val noteBoxH = 26f + noteLayout.height + 12f
+            ensureSpace(noteBoxH + 12f)
+            val nRect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + noteBoxH)
+            canvas.drawRoundRect(nRect, 8f, 8f, cardBgPaint)
+            canvas.drawRoundRect(nRect, 8f, 8f, borderPaint)
+            canvas.drawText("Коментар до діагностики", MARGIN + 12f, y + 18f, bodyBoldPaint)
+            drawLayout(canvas, noteLayout, MARGIN + 12f, y + 26f)
+            y += noteBoxH + 10f
         }
 
         drawFooter(canvas, pageNumber)

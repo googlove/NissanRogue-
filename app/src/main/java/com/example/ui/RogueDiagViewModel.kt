@@ -9,8 +9,10 @@ import com.example.data.DtcCategory
 import com.example.data.DtcDefinition
 import com.example.data.NissanRogueDtcCatalog
 import com.example.data.local.DiagnosticReportRepository
+import com.example.data.local.DtcNoteEntity
 import com.example.data.local.RogueDiagDatabase
 import com.example.data.local.SavedDiagnosticReport
+import com.example.data.local.SavedVehicleRecord
 import com.example.data.preferences.ThemeMode
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
@@ -46,22 +48,28 @@ data class RogueDiagUiState(
     val activeDtcs: List<DecodedDtc> = emptyList(),
     val liveTelemetry: LiveTelemetry = LiveTelemetry(),
     val lastScanTimestamp: Long? = null,
-    val lastScanSourceUk: String = "Ручний підбір / Довідник",
+    val lastScanSourceUk: String = "Ручна перевірка / Довідник DTC",
     val pairedBluetoothDevices: List<BluetoothDeviceItem> = emptyList(),
     val hasBluetoothPermission: Boolean = false,
     val isBluetoothEnabled: Boolean = false,
     val savedReports: List<SavedDiagnosticReport> = emptyList(),
+    val dtcNotes: Map<String, DtcNoteEntity> = emptyMap(),
+    val savedVehicles: List<SavedVehicleRecord> = emptyList(),
     val searchQuery: String = "",
     val selectedCategory: DtcCategory? = null,
     val selectedDtcDetail: DecodedDtc? = null,
+    val selectedSavedReport: SavedDiagnosticReport? = null,
     val isExportingPdf: Boolean = false
 )
 
 class RogueDiagViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefsRepo = UserPreferencesRepository(application)
+    private val db = RogueDiagDatabase.getInstance(application)
     private val reportRepo = DiagnosticReportRepository(
-        RogueDiagDatabase.getInstance(application).diagnosticReportDao()
+        reportDao = db.diagnosticReportDao(),
+        noteDao = db.dtcNoteDao(),
+        vehicleDao = db.vehicleProfileDao()
     )
     private val obdManager = ObdConnectionManager(application)
 
@@ -75,6 +83,7 @@ class RogueDiagViewModel(application: Application) : AndroidViewModel(applicatio
     private val _searchQuery = MutableStateFlow("")
     private val _selectedCategory = MutableStateFlow<DtcCategory?>(null)
     private val _selectedDtcDetail = MutableStateFlow<DecodedDtc?>(null)
+    private val _selectedSavedReportId = MutableStateFlow<Long?>(null)
     private val _isExportingPdf = MutableStateFlow(false)
 
     private val _events = MutableSharedFlow<UiEvent>()
@@ -99,25 +108,32 @@ class RogueDiagViewModel(application: Application) : AndroidViewModel(applicatio
         val query: String,
         val category: DtcCategory?,
         val detail: DecodedDtc?,
+        val selectedReportId: Long?,
         val exporting: Boolean
     )
 
-    val uiState: StateFlow<RogueDiagUiState> = combine(
+    private data class LocalDbSlice(
+        val reports: List<SavedDiagnosticReport>,
+        val notes: Map<String, DtcNoteEntity>,
+        val vehicles: List<SavedVehicleRecord>
+    )
+
+    private val coreSliceFlow = combine(
         prefsRepo.preferences,
         obdManager.connectionState,
-        combine(_activeDtcs, _liveTelemetry, _lastScanTimestamp, _lastScanSourceUk, ::ScanSlice),
-        combine(_pairedDevices, _btPermission, _btEnabled, ::BtSlice),
-        combine(_searchQuery, _selectedCategory, _selectedDtcDetail, _isExportingPdf, ::UiSlice),
-        reportRepo.reports
-    ) { arr ->
-        val prefs = arr[0] as UserPreferences
-        val conn = arr[1] as ConnectionState
-        val scan = arr[2] as ScanSlice
-        val bt = arr[3] as BtSlice
-        val ui = arr[4] as UiSlice
-        @Suppress("UNCHECKED_CAST")
-        val reports = arr[5] as List<SavedDiagnosticReport>
+        combine(_activeDtcs, _liveTelemetry, _lastScanTimestamp, _lastScanSourceUk, ::ScanSlice)
+    ) { prefs, conn, scan -> Triple(prefs, conn, scan) }
 
+    private val auxSliceFlow = combine(
+        combine(_pairedDevices, _btPermission, _btEnabled, ::BtSlice),
+        combine(_searchQuery, _selectedCategory, _selectedDtcDetail, _selectedSavedReportId, _isExportingPdf, ::UiSlice),
+        combine(reportRepo.reports, reportRepo.dtcNotesMap, reportRepo.savedVehicles, ::LocalDbSlice)
+    ) { bt, ui, localDb -> Triple(bt, ui, localDb) }
+
+    val uiState: StateFlow<RogueDiagUiState> = combine(
+        coreSliceFlow,
+        auxSliceFlow
+    ) { (prefs, conn, scan), (bt, ui, localDb) ->
         RogueDiagUiState(
             preferences = prefs,
             connectionState = conn,
@@ -128,10 +144,15 @@ class RogueDiagViewModel(application: Application) : AndroidViewModel(applicatio
             pairedBluetoothDevices = bt.devices,
             hasBluetoothPermission = bt.hasPermission,
             isBluetoothEnabled = bt.enabled,
-            savedReports = reports,
+            savedReports = localDb.reports,
+            dtcNotes = localDb.notes,
+            savedVehicles = localDb.vehicles,
             searchQuery = ui.query,
             selectedCategory = ui.category,
             selectedDtcDetail = ui.detail,
+            selectedSavedReport = ui.selectedReportId?.let { id ->
+                localDb.reports.firstOrNull { it.id == id }
+            },
             isExportingPdf = ui.exporting
         )
     }.stateIn(
@@ -176,13 +197,39 @@ class RogueDiagViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun saveWifiConfig(host: String, portText: String) {
-        val port = portText.toIntOrNull() ?: 35000
-        viewModelScope.launch { prefsRepo.setWifiConfig(host, port) }
+    fun updateVehicleProfile(profile: VehicleProfile, nickname: String = "") {
+        viewModelScope.launch {
+            runCatching {
+                val resolvedNickname = nickname.trim().ifBlank {
+                    "${profile.generation.titleUk} ${profile.year}".trim()
+                }
+                reportRepo.saveVehicleRecord(
+                    nickname = resolvedNickname,
+                    profile = profile
+                )
+                prefsRepo.updateVehicleProfile(profile)
+                resolvedNickname
+            }.onSuccess { savedName ->
+                _events.emit(UiEvent.ShowMessage("Авто «$savedName» додано в локальну базу телефону"))
+            }.onFailure { err ->
+                _events.emit(UiEvent.ShowMessage("Не вдалося зберегти авто: ${err.message ?: "помилка локальної БД"}"))
+            }
+        }
     }
 
-    fun updateVehicleProfile(profile: VehicleProfile) {
-        viewModelScope.launch { prefsRepo.updateVehicleProfile(profile) }
+    fun selectSavedVehicle(record: SavedVehicleRecord) {
+        viewModelScope.launch {
+            reportRepo.selectVehicleRecord(record.id)
+            prefsRepo.updateVehicleProfile(record.profile)
+            _events.emit(UiEvent.ShowMessage("Обрано авто: ${record.nickname}"))
+        }
+    }
+
+    fun deleteSavedVehicle(id: Long) {
+        viewModelScope.launch {
+            reportRepo.deleteVehicleRecord(id)
+            _events.emit(UiEvent.ShowMessage("Авто видалено з локальної бази"))
+        }
     }
 
     fun connectWifi(host: String, portText: String) {
@@ -241,20 +288,28 @@ class RogueDiagViewModel(application: Application) : AndroidViewModel(applicatio
                 _lastScanTimestamp.value = scan.timestampMillis
                 val connTypeStr = if (currentConn.type == ConnectionType.WIFI) "Wi-Fi OBD-II" else "Bluetooth OBD-II"
                 val protoPart = scan.protocolName?.let { " ($it)" }.orEmpty()
-                _lastScanSourceUk.value = "$connTypeStr • ${currentConn.targetLabel}$protoPart"
+                val sourceLabel = "$connTypeStr • ${currentConn.targetLabel}$protoPart"
+                _lastScanSourceUk.value = sourceLabel
 
-                // Auto-update VIN if read from ECU
-                if (!scan.vin.isNullOrBlank()) {
-                    val vp = uiState.value.preferences.vehicleProfile
-                    if (vp.vin != scan.vin) {
-                        prefsRepo.updateVehicleProfile(vp.copy(vin = scan.vin))
-                    }
+                var vehicleProfile = uiState.value.preferences.vehicleProfile
+                if (!scan.vin.isNullOrBlank() && vehicleProfile.vin != scan.vin) {
+                    vehicleProfile = vehicleProfile.copy(vin = scan.vin)
+                    prefsRepo.updateVehicleProfile(vehicleProfile)
                 }
 
+                // Auto-record every completed OBD-II scan into the phone's local Room SQLite database
+                reportRepo.saveReport(
+                    vehicleProfile = vehicleProfile,
+                    connectionSummaryUk = sourceLabel,
+                    dtcs = decoded,
+                    telemetry = scan.telemetry,
+                    notesUk = "Автозапис сканування ЕБУ"
+                )
+
                 val summary = if (decoded.isEmpty()) {
-                    "Сканування завершено: помилок ЕБУ не виявлено!"
+                    "Сканування завершено: помилок немає (записано в локальну БД)"
                 } else {
-                    "Сканування завершено: знайдено помилок — ${decoded.size}"
+                    "Знайдено помилок: ${decoded.size} (автоматично збережено на телефон)"
                 }
                 _events.emit(UiEvent.ShowMessage(summary))
             }.onFailure { err ->
@@ -300,6 +355,25 @@ class RogueDiagViewModel(application: Application) : AndroidViewModel(applicatio
         _selectedDtcDetail.value = null
     }
 
+    fun openSavedReport(report: SavedDiagnosticReport) {
+        _selectedSavedReportId.value = report.id
+    }
+
+    fun closeSavedReport() {
+        _selectedSavedReportId.value = null
+    }
+
+    fun loadSavedReportIntoActiveSession(report: SavedDiagnosticReport) {
+        _activeDtcs.value = report.dtcs
+        _liveTelemetry.value = report.telemetry
+        _lastScanTimestamp.value = report.createdAtMillis
+        _lastScanSourceUk.value = report.connectionSummaryUk
+        _selectedSavedReportId.value = null
+        viewModelScope.launch {
+            _events.emit(UiEvent.ShowMessage("Завантажено звіт у поточний сканер (${report.dtcs.size} кодів)"))
+        }
+    }
+
     fun decodeManualCode(input: String) {
         val normalized = Elm327Protocol.normalizeDtcCode(input)
         if (!Elm327Protocol.isValidDtcCode(normalized)) {
@@ -337,43 +411,76 @@ class RogueDiagViewModel(application: Application) : AndroidViewModel(applicatio
         _activeDtcs.value = _activeDtcs.value.filterNot { it.code == code }
     }
 
-    fun saveCurrentReport() {
+    fun saveDtcNote(code: String, noteText: String, isResolved: Boolean) {
+        viewModelScope.launch {
+            reportRepo.saveDtcNote(code, noteText, isResolved)
+            _events.emit(UiEvent.ShowMessage("Нотатку для $code збережено на телефоні"))
+        }
+    }
+
+    fun saveCurrentReport(notesUk: String = "") {
         viewModelScope.launch {
             val state = uiState.value
             reportRepo.saveReport(
                 vehicleProfile = state.preferences.vehicleProfile,
                 connectionSummaryUk = state.lastScanSourceUk,
                 dtcs = state.activeDtcs,
-                telemetry = state.liveTelemetry
+                telemetry = state.liveTelemetry,
+                notesUk = notesUk.trim()
             )
-            _events.emit(UiEvent.ShowMessage("Звіт збережено в історію діагностики"))
+            _events.emit(UiEvent.ShowMessage("Звіт записано в локальну базу даних телефону"))
+        }
+    }
+
+    fun updateSavedReportNotes(reportId: Long, notes: String) {
+        viewModelScope.launch {
+            reportRepo.updateReportNotes(reportId, notes)
+            _events.emit(UiEvent.ShowMessage("Коментар до звіту оновлено в локальній БД"))
         }
     }
 
     fun deleteSavedReport(id: Long) {
         viewModelScope.launch {
+            if (_selectedSavedReportId.value == id) {
+                _selectedSavedReportId.value = null
+            }
             reportRepo.deleteReport(id)
-            _events.emit(UiEvent.ShowMessage("Звіт видалено"))
+            _events.emit(UiEvent.ShowMessage("Звіт видалено з телефону"))
         }
     }
 
-    fun buildCurrentPayload(): PdfReportPayload {
+    fun clearAllLocalHistory() {
+        viewModelScope.launch {
+            _selectedSavedReportId.value = null
+            reportRepo.clearAllReports()
+            reportRepo.clearAllNotes()
+            _events.emit(UiEvent.ShowMessage("Локальну історію звітів і нотаток очищено"))
+        }
+    }
+
+    fun buildCurrentPayload(notesUk: String = ""): PdfReportPayload {
         val state = uiState.value
+        val dtcNoteStrings = state.dtcNotes.mapValues { it.value.noteText }
         return PdfReportPayload(
             vehicleProfile = state.preferences.vehicleProfile,
             connectionSummaryUk = state.lastScanSourceUk,
             dtcs = state.activeDtcs,
             telemetry = state.liveTelemetry,
+            notesUk = notesUk,
+            dtcNotes = dtcNoteStrings,
             createdAtMillis = state.lastScanTimestamp ?: System.currentTimeMillis()
         )
     }
 
     fun buildSavedPayload(report: SavedDiagnosticReport): PdfReportPayload {
+        val dtcNoteStrings = uiState.value.dtcNotes.mapValues { it.value.noteText }
         return PdfReportPayload(
             vehicleProfile = report.vehicleProfile,
             connectionSummaryUk = report.connectionSummaryUk,
             dtcs = report.dtcs,
             telemetry = report.telemetry,
+            notesUk = report.notesUk,
+            dtcNotes = dtcNoteStrings,
             createdAtMillis = report.createdAtMillis
         )
     }

@@ -113,6 +113,7 @@ fun ScannerScreen(
     onSaveReport: () -> Unit,
     onExportPdfShare: () -> Unit,
     onNavigateToDecoder: () -> Unit,
+    onOpenGarage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var wifiHost by rememberSaveable(state.preferences.wifiHost) {
@@ -140,7 +141,7 @@ fun ScannerScreen(
     ) {
         // 1. Nissan Rogue Visual Diagnostic Hero Card
         item(key = "hero_banner") {
-            RogueHeroCard(state = state)
+            RogueHeroCard(state = state, onOpenGarage = onOpenGarage)
         }
 
         // 2. Wi-Fi / Bluetooth Connection Card
@@ -204,13 +205,14 @@ fun ScannerScreen(
 
                 Spacer(Modifier.height(14.dp))
 
-                if (state.connectionState is ConnectionState.Connected || state.connectionState is ConnectionState.Scanning) {
-                    val label = when (val c = state.connectionState) {
-                        is ConnectionState.Connected -> "${c.adapterInfo} • ${c.targetLabel}"
-                        is ConnectionState.Scanning -> c.progressMessageUk
-                        else -> ""
+                val activeConn = state.connectionState
+                if (activeConn is ConnectionState.Connected || activeConn is ConnectionState.Scanning) {
+                    val label = if (activeConn is ConnectionState.Connected) {
+                        "${activeConn.adapterInfo} • ${activeConn.targetLabel}"
+                    } else {
+                        (activeConn as ConnectionState.Scanning).progressMessageUk
                     }
-                    val proto = (state.connectionState as? ConnectionState.Connected)?.protocolName
+                    val proto = (activeConn as? ConnectionState.Connected)?.protocolName
 
                     Row(
                         modifier = Modifier
@@ -641,8 +643,12 @@ fun ScannerScreen(
 }
 
 @Composable
-private fun RogueHeroCard(state: RogueDiagUiState) {
+private fun RogueHeroCard(
+    state: RogueDiagUiState,
+    onOpenGarage: () -> Unit
+) {
     val profile = state.preferences.vehicleProfile
+    val activeGarageCar = state.savedVehicles.firstOrNull { it.isActive }
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_rogue_hero_1798468222610)
     } else {
@@ -651,7 +657,9 @@ private fun RogueHeroCard(state: RogueDiagUiState) {
 
     GlassCard(
         cornerRadius = 26.dp,
-        contentPadding = PaddingValues(0.dp)
+        contentPadding = PaddingValues(0.dp),
+        onClick = onOpenGarage,
+        modifier = Modifier.testTag("hero_open_garage_card")
     ) {
         Box(
             modifier = Modifier
@@ -675,7 +683,7 @@ private fun RogueHeroCard(state: RogueDiagUiState) {
                             colors = listOf(
                                 Color.Black.copy(alpha = 0.15f),
                                 Color.Black.copy(alpha = 0.40f),
-                                Color(0xFF070C16).copy(alpha = 0.88f)
+                                Color(0xFF070C16).copy(alpha = 0.90f)
                             )
                         )
                     )
@@ -694,17 +702,10 @@ private fun RogueHeroCard(state: RogueDiagUiState) {
                     text = "${profile.generation.code} • ${profile.year.ifBlank { profile.generation.years }}",
                     color = Color(0xFF38BDF8)
                 )
-                if (state.activeDtcs.isNotEmpty()) {
-                    StatusPill(
-                        text = "Помилок: ${state.activeDtcs.size}",
-                        color = StatusCritical
-                    )
-                } else {
-                    StatusPill(
-                        text = "Готово до сканування",
-                        color = StatusHealthy
-                    )
-                }
+                StatusPill(
+                    text = if (state.savedVehicles.isEmpty()) "+ Додати авто" else "Гараж (${state.savedVehicles.size})",
+                    color = if (state.savedVehicles.isEmpty()) Color(0xFF38BDF8) else StatusHealthy
+                )
             }
 
             // Bottom vehicle title & engine info
@@ -715,7 +716,7 @@ private fun RogueHeroCard(state: RogueDiagUiState) {
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = profile.generation.titleUk,
+                    text = activeGarageCar?.nickname ?: profile.generation.titleUk,
                     style = MaterialTheme.typography.headlineSmall,
                     color = Color.White
                 )

@@ -24,15 +24,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
@@ -66,8 +66,10 @@ import com.example.R
 import com.example.pdf.PdfReportPayload
 import com.example.ui.components.AtmosphericBackdrop
 import com.example.ui.components.DtcDetailSheet
+import com.example.ui.components.GarageSheet
 import com.example.ui.components.NavTabItem
 import com.example.ui.components.RogueBottomNavBar
+import com.example.ui.components.SavedReportDetailSheet
 import com.example.ui.screens.DecoderScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.ScannerScreen
@@ -90,6 +92,7 @@ fun RogueDiagApp(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var currentRoute by rememberSaveable { mutableStateOf(ROUTE_SCANNER) }
+    var showGarageSheet by rememberSaveable { mutableStateOf(false) }
 
     val isDark = LocalIsDarkTheme.current
     val isGlass = LocalLiquidGlassEnabled.current
@@ -149,8 +152,8 @@ fun RogueDiagApp(
         NavTabItem(
             route = ROUTE_DECODER,
             label = stringResource(R.string.nav_decoder),
-            selectedIcon = Icons.Rounded.MenuBook,
-            unselectedIcon = Icons.Outlined.MenuBook,
+            selectedIcon = Icons.AutoMirrored.Rounded.MenuBook,
+            unselectedIcon = Icons.AutoMirrored.Outlined.MenuBook,
             testTag = "nav_tab_decoder"
         ),
         NavTabItem(
@@ -250,11 +253,12 @@ fun RogueDiagApp(
                                 onClearDtcs = viewModel::clearVehicleDtcs,
                                 onOpenDtcDetail = viewModel::openDtcDetail,
                                 onRemoveDtc = viewModel::removeActiveDtc,
-                                onSaveReport = viewModel::saveCurrentReport,
+                                onSaveReport = { viewModel.saveCurrentReport() },
                                 onExportPdfShare = {
                                     viewModel.sharePdfReport(viewModel.buildCurrentPayload())
                                 },
                                 onNavigateToDecoder = { currentRoute = ROUTE_DECODER },
+                                onOpenGarage = { showGarageSheet = true },
                                 modifier = contentMod
                             )
 
@@ -270,13 +274,16 @@ fun RogueDiagApp(
 
                             ROUTE_REPORTS -> ReportsScreen(
                                 state = state,
-                                onSaveCurrentReport = viewModel::saveCurrentReport,
-                                onShareCurrentPdf = {
-                                    viewModel.sharePdfReport(viewModel.buildCurrentPayload())
+                                onSaveCurrentReport = { notes ->
+                                    viewModel.saveCurrentReport(notes)
                                 },
-                                onSaveCurrentPdfToDisk = {
-                                    viewModel.requestSavePdfReport(viewModel.buildCurrentPayload())
+                                onShareCurrentPdf = { notes ->
+                                    viewModel.sharePdfReport(viewModel.buildCurrentPayload(notes))
                                 },
+                                onSaveCurrentPdfToDisk = { notes ->
+                                    viewModel.requestSavePdfReport(viewModel.buildCurrentPayload(notes))
+                                },
+                                onOpenSavedReport = viewModel::openSavedReport,
                                 onShareSavedPdf = { report ->
                                     viewModel.sharePdfReport(viewModel.buildSavedPayload(report))
                                 },
@@ -291,9 +298,12 @@ fun RogueDiagApp(
                                 state = state,
                                 onToggleLiquidGlass = viewModel::setLiquidGlassEnabled,
                                 onSelectThemeMode = viewModel::setThemeMode,
-                                onSaveVehicleProfile = { profile ->
-                                    viewModel.updateVehicleProfile(profile)
+                                onSaveVehicleProfile = { profile, nickname ->
+                                    viewModel.updateVehicleProfile(profile, nickname)
                                 },
+                                onSelectSavedVehicle = viewModel::selectSavedVehicle,
+                                onDeleteSavedVehicle = viewModel::deleteSavedVehicle,
+                                onClearAllLocalHistory = viewModel::clearAllLocalHistory,
                                 modifier = contentMod
                             )
                         }
@@ -303,21 +313,72 @@ fun RogueDiagApp(
         }
     }
 
-    // Detailed DTC explanation sheet
+    // Garage / Add Car Sheet accessible directly from home screen
+    if (showGarageSheet) {
+        GarageSheet(
+            activeProfile = state.preferences.vehicleProfile,
+            savedVehicles = state.savedVehicles,
+            onAddVehicle = { profile, nickname ->
+                viewModel.updateVehicleProfile(profile, nickname)
+            },
+            onSelectVehicle = { car ->
+                viewModel.selectSavedVehicle(car)
+            },
+            onDeleteVehicle = viewModel::deleteSavedVehicle,
+            onDismiss = { showGarageSheet = false }
+        )
+    }
+
+    // Saved report detail & notes sheet
+    val savedReport = state.selectedSavedReport
+    if (savedReport != null) {
+        SavedReportDetailSheet(
+            report = savedReport,
+            onDismiss = viewModel::closeSavedReport,
+            onSaveNotes = { notes ->
+                viewModel.updateSavedReportNotes(savedReport.id, notes)
+            },
+            onOpenDtc = { dtc ->
+                viewModel.openDtcDetail(dtc)
+            },
+            onLoadIntoScanner = {
+                viewModel.loadSavedReportIntoActiveSession(savedReport)
+                currentRoute = ROUTE_SCANNER
+            },
+            onSharePdf = {
+                viewModel.sharePdfReport(viewModel.buildSavedPayload(savedReport))
+            },
+            onSavePdfToDisk = {
+                viewModel.requestSavePdfReport(viewModel.buildSavedPayload(savedReport))
+            }
+        )
+    }
+
+    // Detailed DTC explanation & local note sheet
     val detailDtc = state.selectedDtcDetail
     if (detailDtc != null) {
         val isInReport = state.activeDtcs.any { it.code == detailDtc.code }
+        val localNote = state.dtcNotes[detailDtc.code]
         DtcDetailSheet(
             dtc = detailDtc,
             isInCurrentReport = isInReport,
+            localNote = localNote,
+            onSaveNote = { text, resolved ->
+                viewModel.saveDtcNote(detailDtc.code, text, resolved)
+            },
             onDismiss = viewModel::closeDtcDetail,
             onToggleInReport = { viewModel.toggleDtcInCurrentInspection(detailDtc) },
             onExportSinglePdf = {
+                val noteMap = localNote?.noteText
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { mapOf(detailDtc.code to it) }
+                    ?: emptyMap()
                 val singlePayload = PdfReportPayload(
                     vehicleProfile = state.preferences.vehicleProfile,
                     connectionSummaryUk = "Детальна довідка по коду ${detailDtc.code}",
                     dtcs = listOf(detailDtc),
-                    telemetry = state.liveTelemetry
+                    telemetry = state.liveTelemetry,
+                    dtcNotes = noteMap
                 )
                 viewModel.sharePdfReport(singlePayload)
             }

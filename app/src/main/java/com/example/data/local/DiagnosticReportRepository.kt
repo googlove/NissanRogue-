@@ -29,10 +29,43 @@ data class SavedDiagnosticReport(
         get() = dtcs.count { it.definition.severity == DtcSeverity.INFO }
 }
 
-class DiagnosticReportRepository(private val dao: DiagnosticReportDao) {
+data class SavedVehicleRecord(
+    val id: Long,
+    val nickname: String,
+    val profile: VehicleProfile,
+    val isActive: Boolean
+)
 
-    val reports: Flow<List<SavedDiagnosticReport>> = dao.observeAllReports().map { list ->
+class DiagnosticReportRepository(
+    private val reportDao: DiagnosticReportDao,
+    private val noteDao: DtcNoteDao,
+    private val vehicleDao: VehicleProfileDao
+) {
+
+    val reports: Flow<List<SavedDiagnosticReport>> = reportDao.observeAllReports().map { list ->
         list.map { it.toDomain() }
+    }
+
+    val dtcNotesMap: Flow<Map<String, DtcNoteEntity>> = noteDao.observeAllNotes().map { list ->
+        list.associateBy { it.dtcCode.uppercase() }
+    }
+
+    val savedVehicles: Flow<List<SavedVehicleRecord>> = vehicleDao.observeAllVehicles().map { list ->
+        list.map { entity ->
+            val gen = NissanRogueGeneration.entries.firstOrNull { it.code == entity.generationCode }
+                ?: NissanRogueGeneration.T32
+            SavedVehicleRecord(
+                id = entity.id,
+                nickname = entity.nickname,
+                profile = VehicleProfile(
+                    generation = gen,
+                    year = entity.year,
+                    vin = entity.vin,
+                    mileageKm = entity.mileageKm
+                ),
+                isActive = entity.isActive
+            )
+        }
     }
 
     suspend fun saveReport(
@@ -58,11 +91,67 @@ class DiagnosticReportRepository(private val dao: DiagnosticReportDao) {
             coolantTempC = telemetry.coolantTempC,
             notesUk = notesUk
         )
-        return dao.insertReport(entity)
+        return reportDao.insertReport(entity)
+    }
+
+    suspend fun updateReportNotes(reportId: Long, notes: String) {
+        reportDao.updateNotes(reportId, notes.trim())
     }
 
     suspend fun deleteReport(id: Long) {
-        dao.deleteById(id)
+        reportDao.deleteById(id)
+    }
+
+    suspend fun clearAllReports() {
+        reportDao.deleteAll()
+    }
+
+    suspend fun saveDtcNote(code: String, noteText: String, isResolved: Boolean) {
+        val cleanCode = code.trim().uppercase()
+        val cleanNote = noteText.trim()
+        if (cleanNote.isEmpty() && !isResolved) {
+            noteDao.deleteNote(cleanCode)
+        } else {
+            noteDao.upsertNote(
+                DtcNoteEntity(
+                    dtcCode = cleanCode,
+                    noteText = cleanNote,
+                    isResolved = isResolved,
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    suspend fun deleteDtcNote(code: String) {
+        noteDao.deleteNote(code.trim().uppercase())
+    }
+
+    suspend fun clearAllNotes() {
+        noteDao.deleteAllNotes()
+    }
+
+    suspend fun saveVehicleRecord(nickname: String, profile: VehicleProfile): Long {
+        val label = nickname.trim().ifBlank { "${profile.generation.titleUk} ${profile.year}".trim() }
+        return vehicleDao.insertAndActivate(
+            VehicleProfileEntity(
+                nickname = label,
+                generationCode = profile.generation.code,
+                year = profile.year.trim(),
+                vin = profile.vin.trim().uppercase(),
+                mileageKm = profile.mileageKm.trim(),
+                isActive = true,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun selectVehicleRecord(id: Long) {
+        vehicleDao.setActiveVehicle(id)
+    }
+
+    suspend fun deleteVehicleRecord(id: Long) {
+        vehicleDao.deleteVehicle(id)
     }
 
     private fun DiagnosticReportEntity.toDomain(): SavedDiagnosticReport {
