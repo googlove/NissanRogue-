@@ -1,0 +1,76 @@
+<resources>
+    <string name="app_name">RogueDiag</string>
+    <string name="app_subtitle">Діагностика Nissan Rogue</string>
+
+    <!-- Navigation -->
+    <string name="nav_scan">Сканер</string>
+    <string name="nav_decoder">Довідник DTC</string>
+    <string name="nav_reports">Звіти PDF</string>
+    <string name="nav_settings">Налаштування</string>
+
+    <!-- Header & Quick Toggles -->
+    <string name="toggle_liquid_glass">Liquid Glass</string>
+    <string name="toggle_theme">Тема</string>
+    <string name="cd_toggle_liquid_glass">Перемкнути стиль Liquid Glass</string>
+    <string name="cd_toggle_theme">Перемкнути світлу або темну тему</string>
+    <string name="cd_rogue_hero">Ілюстрація діагностики Nissan Rogue</string>
+
+    <!-- Connection -->
+    <string name="connection_wifi">Wi-Fi OBD-II</string>
+    <string name="connection_bluetooth">Bluetooth</string>
+    <string name="status_disconnected">Адаптер не підключено</string>
+    <string name="status_connecting">Підключення до ЕБУ…</string>
+    <string name="status_connected">Підключено до ЕБУ</string>
+    <string name="status_scanning">Сканування модулів…</string>
+    <string name="action_connect">Підключити</string>
+    <string name="action_disconnect">Відключити</string>
+    <string name="action_scan_dtc">Зчитати помилки</string>
+    <string name="action_clear_dtc">Очистити помилки</string>
+    <string name="action_export_pdf">Експорт PDF</string>
+    <string name="action_share_pdf">Поділитися PDF</string>
+    <string name="action_save_pdf">Зберегти PDF</string>
+    <string name="action_save_report">Зберегти звіт</string>
+    <string name="action_grant_bt_permission">Надати доступ Bluetooth</string>
+    <string name="action_refresh_bt">Оновити список</string>
+
+    <!-- Wi-Fi Config -->
+    <string name="label_wifi_ip">IP-адреса адаптера</string>
+    <string name="label_wifi_port">Порт TCP</string>
+    <string name="wifi_hint">Підключіть телефон до Wi-Fi мережі ELM327 (зазвичай 192.168.0.10:35000)</string>
+    <string name="bt_hint">Оберіть спарений OBD-II адаптер Bluetooth (ELM327 / Vgate / OBDLink)</string>
+    <string name="bt_empty">Спарених Bluetooth-пристроїв не знайдено. Спершу підключіть адаптер у налаштуваннях Android.</string>
+    <string name="bt_unavailable">Bluetooth недоступний або вимкнений на цьому пристрої.</string>
+
+    <!-- Scan & DTC -->
+    <string name="section_active_faults">Виявлені коди помилок</string>
+    <string name="section_live_telemetry">Показники ЕБУ</string>
+    <string name="empty_faults_title">Помилок не виявлено</string>
+    <string name="empty_faults_subtitle">Підключіть Wi-Fi або Bluetooth OBD-II адаптер для сканування, або додайте код вручну з вкладки «Довідник DTC» для формування звіту.</string>
+    <string name="clear_confirm_title">Очистити коди помилок?</string>
+    <string name="clear_confirm_body">Команда OBD-II (Mode 04) скине збережені помилки та вимкне індикатор Check Engine. Рекомендуємо спершу зберегти PDF-звіт.</string>
+    <string name="action_cancel">Скасувати</string>
+    <string name="action_confirm_clear">Очистити ЕБУ</string>
+
+    <!-- Decoder -->
+    <string name="search_dtc_placeholder">Пошук коду (напр. P17F0, P0420, CVT…)</string>
+    <string name="manual_decode_button">Розшифрувати код</string>
+    <string name="add_to_inspection">Додати до звіту</string>
+    <string name="in_inspection">У поточному звіті</string>
+
+    <!-- Reports -->
+    <string name="reports_empty_title">Збережених звітів ще немає</string>
+    <string name="reports_empty_subtitle">Після сканування Nissan Rogue або вибору кодів із довідника збережіть сесію, щоб будь-коли згенерувати та переслати PDF-звіт на СТО.</string>
+
+    <!-- Settings -->
+    <string name="settings_appearance">Зовнішній вигляд</string>
+    <string name="settings_liquid_glass_title">Liquid Glass Design</string>
+    <string name="settings_liquid_glass_desc">Напівпрозорі скляні панелі, спекулярні відблиски та атмосферне тло</string>
+    <string name="settings_theme_title">Кольорова тема</string>
+    <string name="theme_system">Системна</string>
+    <string name="theme_light">Світла</string>
+    <string name="theme_dark">Темна</string>
+    <string name="settings_vehicle">Профіль Nissan Rogue</string>
+    <string name="label_vin">VIN-код (17 символів)</string>
+    <string name="label_mileage">Пробіг (км)</string>
+    <string name="label_year">Рік випуску</string>
+</resources>

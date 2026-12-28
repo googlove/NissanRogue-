@@ -1,0 +1,6 @@
+{
+  "name": "RogueDiag",
+  "description": "OBD-II Wi-Fi and Bluetooth diagnostics, detailed fault code decoding, Liquid Glass UI, and PDF reporting for Nissan Rogue.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
